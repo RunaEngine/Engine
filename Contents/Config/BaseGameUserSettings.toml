@@ -1,0 +1,12 @@
+# Player-adjustable defaults. Changes made at runtime are saved to the user folder
+# (SDL pref path)/Config/GameUserSettings.toml, holding only the overridden values.
+
+[Graphics]
+# 0 = Off, 1 = On, 2 = Double buffered, 3 = Triple buffered
+VSyncMode = 1
+# 0 (disabled), 2, 4 or 8
+MSAA = 0
+# 1 (disabled), 2, 4, 8 or 16
+Anisotropic = 1
+# 0 = unlimited, otherwise 5-300 (only used when VSync is off)
+FramerateLimit = 0

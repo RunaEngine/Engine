@@ -1,0 +1,13 @@
+# Engine defaults. Do not edit per project: override in DefaultEngine.toml.
+
+[Window]
+Title = "Runa"
+Width = 1024
+Height = 576
+
+[Rendering]
+# "Auto" (D3D12 on Windows, Vulkan elsewhere), "Vulkan" or "D3D12"
+GraphicsAPI = "Auto"
+# Enable graphics API validation layers (debug output)
+Validation = false
+ImGui = true

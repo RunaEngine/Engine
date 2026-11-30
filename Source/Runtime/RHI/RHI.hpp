@@ -126,7 +126,12 @@ public:
             SDL_Vulkan_LoadLibrary(nullptr);
         }
 
-        Window = SDL_CreateWindow(ENGINE_NAME, 1024, 576, windowFlags);
+        const ConfigFile& engineConfig = GConfig->Get(ConfigCategory::Engine);
+        std::string windowTitle = engineConfig.Get<std::string>("Window", "Title", ENGINE_NAME);
+        int windowWidth = std::max(1, engineConfig.Get<int>("Window", "Width", 1024));
+        int windowHeight = std::max(1, engineConfig.Get<int>("Window", "Height", 576));
+
+        Window = SDL_CreateWindow(windowTitle.c_str(), windowWidth, windowHeight, windowFlags);
         if (!Window)
         {
             Logs::SdlError();

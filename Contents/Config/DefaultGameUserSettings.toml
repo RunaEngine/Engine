@@ -1,0 +1,6 @@
+# Project overrides for BaseGameUserSettings.toml.
+
+[Graphics]
+VSyncMode = 3
+MSAA = 4
+Anisotropic = 8

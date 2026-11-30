@@ -22,11 +22,20 @@ int main(int argc, char** argv)
         2, 1, 3,
     };
 
+    GConfig->Init("Sandbox");
+    GUserSettings->LoadFromConfig();
+
+    const ConfigFile& engineConfig = GConfig->Get(ConfigCategory::Engine);
+    std::string apiName = engineConfig.Get<std::string>("Rendering", "GraphicsAPI", "Auto");
+    nri::GraphicsAPI graphicsAPI = nri::GraphicsAPI::NONE;
+    if (apiName == "Vulkan") graphicsAPI = nri::GraphicsAPI::VK;
+    else if (apiName == "D3D12") graphicsAPI = nri::GraphicsAPI::D3D12;
+    else if (apiName != "Auto") Logs::Error("Config: unknown Rendering.GraphicsAPI '%s', using Auto", apiName.c_str());
+
     auto rhi = MakeUnique<RHI>();
-    GUserSettings->VSyncMode = VSYNC_TRIPLE_BUFFERED;
-    GUserSettings->Anisotropic = ANISOTROPIC_8X;
-    GUserSettings->MSAACount = MSAA_4X;
-    if (!rhi->Init(nri::GraphicsAPI::NONE, true, true))
+    if (!rhi->Init(graphicsAPI,
+            engineConfig.Get<bool>("Rendering", "ImGui", true),
+            engineConfig.Get<bool>("Rendering", "Validation", false)))
         return -1;
 
     SharedPtr<NRIShader> vertexShader = MakeShared<NRIShader>(rhi->ICore, rhi->Device.Get());
@@ -103,6 +112,9 @@ int main(int argc, char** argv)
     }
 
     rhi->WaitIdle();
+
+    GUserSettings->SaveToConfig();
+    GConfig->SaveAll();
 
     return 0;
 }

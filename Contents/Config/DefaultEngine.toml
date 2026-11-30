@@ -1,0 +1,7 @@
+# Project overrides for BaseEngine.toml.
+
+[Window]
+Title = "Runa Sandbox"
+
+[Rendering]
+Validation = true

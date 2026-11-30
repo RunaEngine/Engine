@@ -16,7 +16,7 @@ cmake --build Build/Linux/Debug -j$(nproc)
 - Presets: `debug`, `release` (Linux/Make) e `msvc-debug`, `msvc-release` (Visual Studio 2026).
 - Dependências de `Thirdparty/` vêm por `FetchContent` com tag fixa (`GIT_TAG`). Ao atualizar uma tag, conferir mudanças de API nos headers baixados em `Build/<OS>/<Config>/_deps/<lib>-src/` antes de alterar o código.
 - `Source/Config.hpp` é **gerado** a partir de `Config.hpp.in` — edite só o `.in`.
-- `Contents/Resources/` é copiado para `<dir do executável>/Resources` a cada build; caminhos em runtime usam `GetBaseDir() + "Resources/..."`.
+- `Contents/Resources/` e `Contents/Config/` são copiados para `<dir do executável>/Resources` e `/Config` a cada build; caminhos em runtime usam `GetBaseDir() / "Resources/..."`.
 - Slang precisa de `libslang-glslang` (contém `spirv-opt`) ao lado do executável: manter `SLANG_ENABLE_SLANG_GLSLANG ON` em `Thirdparty/slang/CMakeLists.txt`. Desligar causa `failed to load downstream compiler 'spirv-opt'` em runtime.
 
 ## Arquitetura alvo (aprovada)
@@ -81,6 +81,19 @@ Código morto conhecido: `Runtime/Render/Node/Mesh.hpp` (inclui `wgpu/` que não
 5. `QueueSubmit` sinalizando `FrameFence = 1 + FrameIndex` → `QueuePresent` → `EndStreamerFrame` → `FrameIndex++`.
 
 Uploads de textura: `NRITexture` usa `IStreamer.StreamTextureData` com o `StreamerCopyBatch` compartilhado do `RHI` (abre o batch se estiver em 0). O batch é consumido no passo 3.
+
+## Configuração (TOML em camadas, estilo `.ini` da Unreal)
+
+`Runtime/Core/Config/Config.hpp` — `GConfig->Get("<Categoria>")` retorna um `ConfigFile` montado de 3 camadas, cada uma sobrescrevendo a anterior:
+
+1. `Contents/Config/Base<Categoria>.toml` — padrões da engine.
+2. `Contents/Config/Default<Categoria>.toml` — overrides do projeto.
+3. `<SDL_GetPrefPath("Runa", projeto)>/Config/<Categoria>.toml` — overrides do usuário, escritos por `Set()` + `Save()`.
+
+- `Contents/Config/` é copiado para `<exe>/Config/` no build.
+- `Set()` só guarda na camada do usuário o que difere das camadas 1+2 (o arquivo do usuário contém apenas overrides).
+- Categorias atuais: `Engine` (`[Window]`, `[Rendering]`) e `GameUserSettings` (`[Graphics]`, lido por `GUserSettings->LoadFromConfig()` e salvo em `SaveToConfig()` ao sair).
+- Nova opção: adicionar o valor padrão no `Base*.toml` correspondente (com comentário explicando valores válidos), ler com `Get<T>(seção, chave, padrão)` e validar o valor lido.
 
 ## Convenções de código
 
