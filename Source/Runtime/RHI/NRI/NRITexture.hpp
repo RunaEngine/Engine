@@ -18,6 +18,7 @@ private:
     nri::HelperInterface& IHelper;
     nri::Device* Device = nullptr;
     nri::Streamer* Streamer = nullptr;
+    nri::StreamerCopyBatch* CopyBatch = nullptr;
     std::vector<nri::Memory*> Memory;
     std::vector<nri::Descriptor*> StorageViews;
 
@@ -34,8 +35,8 @@ public:
     nri::Descriptor* Sampler = nullptr;
 
     NRITexture(nri::CoreInterface& core, nri::HelperInterface& helper,
-        nri::StreamerInterface& istreamer, nri::Streamer* streamer, nri::Device* device)
-        : ICore(core), IHelper(helper), IStreamer(istreamer), Streamer(streamer), Device(device)
+        nri::StreamerInterface& istreamer, nri::Streamer* streamer, nri::StreamerCopyBatch* copyBatch, nri::Device* device)
+        : ICore(core), IHelper(helper), IStreamer(istreamer), Streamer(streamer), CopyBatch(copyBatch), Device(device)
     {
     }
 
@@ -292,6 +293,8 @@ private:
             texStreamDesc.data = uploadData;
             texStreamDesc.dataRowPitch = (uint32_t)(mipW * 4);
             texStreamDesc.dataSlicePitch = (uint32_t)(mipW * mipH * 4);
+            if (*CopyBatch == 0) *CopyBatch = IStreamer.BeginStreamerCopyBatch(*Streamer);
+            texStreamDesc.copyBatch = *CopyBatch;
             texStreamDesc.dstTexture = Texture;
             texStreamDesc.dstRegion = region;
 

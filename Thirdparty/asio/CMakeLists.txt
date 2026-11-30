@@ -1,6 +1,6 @@
 FetchContent_Declare(
         asiononboost
-        URL https://sourceforge.net/projects/asio/files/asio/1.36.0%20%28Stable%29/boost_asio_1_36_0.tar.gz/download
+        URL https://sourceforge.net/projects/asio/files/asio/1.38.2%20%28Stable%29/asio-1.38.2.tar.gz/download
 )
 
 FetchContent_MakeAvailable(asiononboost)

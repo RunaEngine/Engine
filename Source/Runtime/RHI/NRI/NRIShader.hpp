@@ -132,7 +132,6 @@ private:
             Logs::Error("Slang Compilation Error:\n%s", request->getDiagnosticOutput());
             request->release();
             session->release();
-            globalSession->release();
             return false;
         }
 

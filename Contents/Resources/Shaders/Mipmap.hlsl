@@ -1,6 +1,6 @@
 
-RWTexture2D<float4> SrcMip : register(u0, space0);
-RWTexture2D<float4> DstMip : register(u1, space0);
+[[vk::binding(0, 0)]] RWTexture2D<float4> SrcMip : register(u0, space0);
+[[vk::binding(1, 0)]] RWTexture2D<float4> DstMip : register(u1, space0);
 
 [shader("compute")]
 [numthreads(16, 16, 1)]

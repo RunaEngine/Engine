@@ -61,7 +61,7 @@ public:
     {
         uint64_t alignedSize = NRIUtils::GetAlignedSize(sizeof(glm::mat4), 256);
 
-        if (!CameraBuffer.Init(alignedSize, nri::BufferUsageBits::CONSTANT_BUFFER, nri::MemoryLocation::HOST_UPLOAD))
+        if (!CameraBuffer.Init(alignedSize, nri::BufferUsageBits::CONSTANT, nri::MemoryLocation::HOST_UPLOAD))
             return false;
 
         // Create buffer view

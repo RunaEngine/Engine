@@ -51,6 +51,7 @@ target_link_libraries(Runa
         imgui
         #IMAGE LIBRARY
         stb
+        stbimageresize
         #OBJ LIBRARY
         cgltf
         #COMPRESSION

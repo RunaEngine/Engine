@@ -106,7 +106,7 @@ public:
         IndexOffset = VertexSize;
 
         uint64_t bufferSize = VertexSize + IndexSize;
-        nri::BufferUsageBits usage = nri::BufferUsageBits::VERTEX_BUFFER | nri::BufferUsageBits::INDEX_BUFFER;
+        nri::BufferUsageBits usage = nri::BufferUsageBits::VERTEX | nri::BufferUsageBits::INDEX;
 
         if (!Buffer.Init(bufferSize, usage, nri::MemoryLocation::HOST_UPLOAD))
         {

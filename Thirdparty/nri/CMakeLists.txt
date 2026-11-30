@@ -1,7 +1,7 @@
 FetchContent_Declare(
         libnri
         GIT_REPOSITORY https://github.com/NVIDIA-RTX/NRI.git
-        GIT_TAG v180
+        GIT_TAG v192
 )
 
 set(NRI_STATIC_LIBRARY ON CACHE INTERNAL "")

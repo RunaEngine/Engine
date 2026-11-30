@@ -18,13 +18,11 @@ set(STB_SOURCES
         ${STB_SOURCE_DIR}/stb_herringbone_wang_tile.h
         ${STB_SOURCE_DIR}/stb_hexwave.h
         ${STB_SOURCE_DIR}/stb_image.h
-        ${STB_SOURCE_DIR}/stb_image_resize2.h
         ${STB_SOURCE_DIR}/stb_image_write.h
         ${STB_SOURCE_DIR}/stb_include.h
         ${STB_SOURCE_DIR}/stb_leakcheck.h
         ${STB_SOURCE_DIR}/stb_perlin.h
         ${STB_SOURCE_DIR}/stb_rect_pack.h
-        ${STB_SOURCE_DIR}/stb_sprintf.h
         ${STB_SOURCE_DIR}/stb_textedit.h
         ${STB_SOURCE_DIR}/stb_tilemap_editor.h
         ${STB_SOURCE_DIR}/stb_truetype.h

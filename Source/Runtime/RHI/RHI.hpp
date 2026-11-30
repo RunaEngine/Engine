@@ -60,6 +60,7 @@ public:
     nri::StreamerInterface IStreamer = {};
     nri::SwapChainInterface ISwapChain = {};
     nri::Streamer* Streamer = nullptr;
+    nri::StreamerCopyBatch StreamerCopyBatch = 0;
     SDL_Window* Window = nullptr;
     NRIDevice Device;
 
@@ -180,7 +181,7 @@ public:
         streamerDesc.dynamicBufferDesc = {
             .size = 0,
             .structureStride = 0,
-            .usage = nri::BufferUsageBits::VERTEX_BUFFER | nri::BufferUsageBits::INDEX_BUFFER
+            .usage = nri::BufferUsageBits::VERTEX | nri::BufferUsageBits::INDEX
         };
         streamerDesc.constantBufferMemoryLocation = nri::MemoryLocation::HOST_UPLOAD;
         streamerDesc.constantBufferSize = 1 * 1024 * 1024;
@@ -197,7 +198,7 @@ public:
         }
 
         // Frame fence (pacing CPU/GPU, timeline normal)
-        result = ICore.CreateFence(*Device.Get(), 0, FrameFence);
+        result = ICore.CreateFence(*Device.Get(), nri::FenceDesc{0}, FrameFence);
         if (result != nri::Result::SUCCESS)
         {
             Logs::RuntimeError("Failed to create frame fence: %d", (int)result);
@@ -474,14 +475,14 @@ private:
                     return false;
             }
 
-            result = ICore.CreateFence(*Device.Get(), nri::SWAPCHAIN_SEMAPHORE, swapChainTexture.acquireSemaphore);
+            result = ICore.CreateFence(*Device.Get(), nri::FenceDesc{nri::SWAPCHAIN_SEMAPHORE}, swapChainTexture.acquireSemaphore);
             if (result != nri::Result::SUCCESS)
             {
                 Logs::RuntimeError("Failed to create swap chain acquire semaphore: %d", (int)result);
                 return false;
             }
 
-            result = ICore.CreateFence(*Device.Get(), nri::SWAPCHAIN_SEMAPHORE, swapChainTexture.releaseSemaphore);
+            result = ICore.CreateFence(*Device.Get(), nri::FenceDesc{nri::SWAPCHAIN_SEMAPHORE}, swapChainTexture.releaseSemaphore);
             if (result != nri::Result::SUCCESS)
             {
                 Logs::RuntimeError("Failed to create swap chain release semaphore: %d", (int)result);
@@ -540,7 +541,7 @@ private:
             FrameFence = nullptr;
         }
 
-        result = ICore.CreateFence(*Device.Get(), 0, FrameFence);
+        result = ICore.CreateFence(*Device.Get(), nri::FenceDesc{0}, FrameFence);
         if (result != nri::Result::SUCCESS)
         {
             Logs::RuntimeError("Failed to recreate FrameFence during resize: %d", (int)result);
@@ -589,7 +590,11 @@ private:
         if (ICore.BeginCommandBuffer(*commandBuffer, nullptr) != nri::Result::SUCCESS) return;
 
         if (OnUploadBarrier) OnUploadBarrier(commandBuffer);
-        IStreamer.CmdCopyStreamedData(*commandBuffer, *Streamer);
+        if (StreamerCopyBatch != 0)
+        {
+            IStreamer.CmdCopyStreamedData(*commandBuffer, *Streamer, StreamerCopyBatch);
+            StreamerCopyBatch = 0;
+        }
         if (OnBarrier) OnBarrier(commandBuffer);
 
         // Step 1: Initial barriers configuration
@@ -816,7 +821,7 @@ private:
         submitDesc.signalFences = signalFences;
         submitDesc.signalFenceNum = 2;
         if (ICore.QueueSubmit(*GraphicsQueue, submitDesc) != nri::Result::SUCCESS) return;
-        if (ISwapChain.QueuePresent(*SwapChain, *swapChainTexture.releaseSemaphore) != nri::Result::SUCCESS)
+        if (ISwapChain.QueuePresent(*SwapChain, *swapChainTexture.releaseSemaphore, 0) != nri::Result::SUCCESS)
             return;
 
         if (GImGui)
@@ -829,6 +834,7 @@ private:
         }
 
         IStreamer.EndStreamerFrame(*Streamer);
+        StreamerCopyBatch = 0;
         FrameIndex++;
     }
 };

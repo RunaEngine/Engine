@@ -37,7 +37,7 @@ int main(int argc, char** argv)
     if (!fragmentShader->Init(GetBaseDir().string() + "Resources/Shaders/Default.hlsl", SLANG_STAGE_FRAGMENT))
         return -1;
 
-    SharedPtr<NRITexture> texture = MakeShared<NRITexture>(rhi->ICore, rhi->IHelper, rhi->IStreamer, rhi->Streamer, rhi->Device.Get());
+    SharedPtr<NRITexture> texture = MakeShared<NRITexture>(rhi->ICore, rhi->IHelper, rhi->IStreamer, rhi->Streamer, &rhi->StreamerCopyBatch, rhi->Device.Get());
 	if (!texture->Init(GetBaseDir().string() + "Resources/Textures/UVCheck.png", nri::AddressMode::REPEAT, nri::Filter::LINEAR, true))
         return -1;
 

@@ -1,7 +1,7 @@
 FetchContent_Declare(
         ocornutImgui
         GIT_REPOSITORY https://github.com/ocornut/imgui.git
-        GIT_TAG v1.92.9b-docking
+        GIT_TAG v1.93.1-docking
 )
 
 FetchContent_MakeAvailable(ocornutImgui)

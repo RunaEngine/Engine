@@ -22,6 +22,7 @@ add_subdirectory(${THIRDPARTY_DIR}/imgui)
 
 #IMAGE LIBRARY
 add_subdirectory(${THIRDPARTY_DIR}/stb)
+add_subdirectory(${THIRDPARTY_DIR}/stbimageresize)
 
 #IMPORT LIBRARY
 add_subdirectory(${THIRDPARTY_DIR}/cgltf)

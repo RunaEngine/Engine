@@ -1,7 +1,7 @@
 FetchContent_Declare(
         slang
         GIT_REPOSITORY https://github.com/shader-slang/slang.git
-        GIT_TAG v2026.16
+        GIT_TAG v2026.23
 )
 
 # FIX: Keep essential compiler pipeline features ON to build types correctly
@@ -22,7 +22,7 @@ set(SLANG_ENABLE_GFX OFF CACHE BOOL "")
 set(SLANG_ENABLE_SLANGI OFF CACHE BOOL "")
 set(SLANG_ENABLE_SLANGC OFF CACHE BOOL "")
 set(SLANG_ENABLE_SLANGD OFF CACHE BOOL "")
-set(SLANG_ENABLE_SLANG_GLSLANG OFF CACHE BOOL "")
+set(SLANG_ENABLE_SLANG_GLSLANG ON CACHE BOOL "" FORCE)
 
 set(SLANG_EMBED_CORE_MODULE_SOURCE OFF CACHE BOOL "")
 set(SLANG_EMBED_CORE_MODULE ON CACHE BOOL "")

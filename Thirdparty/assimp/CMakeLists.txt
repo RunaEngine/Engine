@@ -1,7 +1,7 @@
 FetchContent_Declare(
         assimplib
         GIT_REPOSITORY https://github.com/assimp/assimp.git
-        GIT_TAG v6.0.5
+        GIT_TAG v6.0.6
 )
 
 set(ASSIMP_INSTALL_PD OFF CACHE INTERNAL "")
