@@ -1,27 +1,47 @@
 #include "Runtime/RHI/RHI.hpp"
-#include "Runtime/RHI/NRI/NRIShader.hpp"
-#include "Runtime/RHI/NRI/NRIVertexBuffer.hpp"
-#include "Runtime/RHI/NRI/NRITexture.hpp"
-#include "Runtime/RHI/NRI/NRIMaterial.hpp"
-#include "Runtime/RHI/NRI/NRIMesh.hpp"
-#include <iostream>
+#include "Runtime/Asset/GltfSerializer.hpp"
+#include "Runtime/Renderer/ModelRenderer.hpp"
+#include <glm/gtc/matrix_transform.hpp>
 
+// 200x200 floor with the UV checker repeated 100 times, built in code as an asset document.
+static SharedPtr<AssetDocument> CreateFloorDocument()
+{
+    auto doc = MakeShared<AssetDocument>();
+    doc->SourceDirectory = GetBaseDir() / "Resources";
+
+    MeshData mesh;
+    mesh.Name = "Floor";
+    mesh.Vertices = {
+        { { -100.0f, 0.0f, 100.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 100.0f } },
+        { { 100.0f, 0.0f, 100.0f }, { 0.0f, 1.0f, 0.0f }, { 100.0f, 100.0f } },
+        { { -100.0f, 0.0f, -100.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f } },
+        { { 100.0f, 0.0f, -100.0f }, { 0.0f, 1.0f, 0.0f }, { 100.0f, 0.0f } },
+    };
+    mesh.Indices = { 0, 1, 2, 2, 1, 3 };
+    mesh.SubMeshes.push_back({ 0, 6, 0, {} });
+    doc->Meshes.push_back(std::move(mesh));
+
+    doc->Images.push_back({ "UVCheck", "Textures/UVCheck.png", "image/png", {}, {} });
+    doc->Textures.push_back({ "UVCheck", 0, -1, {} });
+
+    MaterialData material;
+    material.Name = "Floor";
+    material.BaseColorTexture.TextureIndex = 0;
+    material.MetallicFactor = 0.0f;
+    material.RoughnessFactor = 0.9f;
+    doc->Materials.push_back(std::move(material));
+
+    NodeData node;
+    node.Name = "Floor";
+    node.MeshIndex = 0;
+    doc->Nodes.push_back(std::move(node));
+    doc->Scenes.push_back({ "Floor", { 0 }, {} });
+    doc->DefaultScene = 0;
+    return doc;
+}
 
 int main(int argc, char** argv)
 {
-    const std::vector<NRIVertex> vertices =
-    {
-        NRIVertex {.Position = {-100.0f, 0.0f, 100.0f }, .TexCoord = {0.0f, 100.0f} },
-        NRIVertex {.Position = { 100.0f, 0.0f, 100.0f }, .TexCoord = {100.0f, 100.0f} },
-        NRIVertex {.Position = {-100.0f, 0.0f, -100.0f }, .TexCoord = {0.0f, 0.0f} },
-        NRIVertex {.Position = { 100.0f, 0.0f, -100.0f }, .TexCoord = {100.0f, 0.0f} },
-    };
-    const std::vector<uint32_t> indices =
-    {
-        0, 1, 2,
-        2, 1, 3,
-    };
-
     GConfig->Init("Sandbox");
     GUserSettings->LoadFromConfig();
 
@@ -38,27 +58,37 @@ int main(int argc, char** argv)
             engineConfig.Get<bool>("Rendering", "Validation", false)))
         return -1;
 
-    SharedPtr<NRIShader> vertexShader = MakeShared<NRIShader>(rhi->ICore, rhi->Device.Get());
-    if (!vertexShader->Init(GetBaseDir().string() + "Resources/Shaders/Default.hlsl", SLANG_STAGE_VERTEX))
+    auto renderer = MakeUnique<ModelRenderer>(*rhi);
+    if (!renderer->Init())
         return -1;
 
-    SharedPtr<NRIShader> fragmentShader = MakeShared<NRIShader>(rhi->ICore, rhi->Device.Get());
-    if (!fragmentShader->Init(GetBaseDir().string() + "Resources/Shaders/Default.hlsl", SLANG_STAGE_FRAGMENT))
+    // Floor cooked at build time (Contents/SourceAssets/Floor.gltf -> KTX2 textures); built in code if missing.
+    SharedPtr<RenderModel> floor;
+    auto floorAsset = MakeShared<AssetDocument>();
+    if (GltfSerializer::Load(GetBaseDir() / "Resources/Cooked/Floor.glb", *floorAsset))
+        floor = renderer->CreateModel(floorAsset);
+    else
+        floor = renderer->CreateModel(CreateFloorDocument());
+    if (!floor)
         return -1;
 
-    SharedPtr<NRITexture> texture = MakeShared<NRITexture>(rhi->ICore, rhi->IHelper, rhi->IStreamer, rhi->Streamer, &rhi->StreamerCopyBatch, rhi->Device.Get());
-	if (!texture->Init(GetBaseDir().string() + "Resources/Textures/UVCheck.png", nri::AddressMode::REPEAT, nri::Filter::LINEAR, true))
+    // Model loaded from glTF; it has no material, so give it one before creating the GPU model.
+    auto cubeAsset = MakeShared<AssetDocument>();
+    if (!GltfSerializer::Load(GetBaseDir() / "Resources/Cube/cube.glb", *cubeAsset))
         return -1;
+    MaterialData cubeMaterial;
+    cubeMaterial.Name = "Red Plastic";
+    cubeMaterial.BaseColorFactor = glm::vec4(0.8f, 0.1f, 0.08f, 1.0f);
+    cubeMaterial.MetallicFactor = 0.0f;
+    cubeMaterial.RoughnessFactor = 0.35f;
+    cubeAsset->Materials.push_back(std::move(cubeMaterial));
+    for (MeshData& mesh : cubeAsset->Meshes)
+        for (SubMesh& sub : mesh.SubMeshes)
+            sub.MaterialIndex = 0;
 
-	SharedPtr<NRIMaterial> material = MakeShared<NRIMaterial>(rhi->ICore, rhi->Device.Get(), rhi->SwapChainFormat, rhi->DepthFormat, vertexShader, fragmentShader);
-    if (!material->Init(rhi->GCamera, { texture }))
+    SharedPtr<RenderModel> cube = renderer->CreateModel(cubeAsset);
+    if (!cube)
         return -1;
-
-    SharedPtr<NRIVertexBuffer> vertexBuffer = MakeShared<NRIVertexBuffer>(rhi->ICore, rhi->Device.Get());
-    if (!vertexBuffer->Init(vertices, indices))
-        return -1;
-
-    auto mesh = MakeShared<NRIMesh>(vertexBuffer, material);
 
     rhi->GCamera->Position = glm::vec3(0.0f, 5.0f, 0.0f);
 
@@ -79,22 +109,15 @@ int main(int argc, char** argv)
     };
     rhi->OnGraphicsSettingsChanged = [&]()
     {
-        mesh->Material->UpdatePipeline();
-    };
-    rhi->OnBarrier = [&](nri::CommandBuffer* cmdBuf)
-    {
-        for (auto& texture : mesh->Material->Textures)
-        {
-            if (texture->NeedsMipmapGeneration())
-                rhi->GMipmapPipeline->GenerateMipmaps(cmdBuf, texture);
-            else
-                texture->Barrier(cmdBuf);
-        }
+        renderer->OnGraphicsSettingsChanged();
     };
     rhi->OnUploadBarrier = [&](nri::CommandBuffer* cmdBuf)
     {
-        for (auto& texture : mesh->Material->Textures)
-            texture->PrepareUploadBarrier(cmdBuf);
+        renderer->RecordUploadBarriers(cmdBuf);
+    };
+    rhi->OnBarrier = [&](nri::CommandBuffer* cmdBuf)
+    {
+        renderer->RecordBarriers(cmdBuf);
     };
     rhi->OnImgui = [&](nri::CommandBuffer* cmdBuf)
     {
@@ -104,7 +127,14 @@ int main(int argc, char** argv)
     };
     rhi->OnRender = [&](nri::CommandBuffer* cmdBuf)
     {
-        mesh->Draw(rhi->ICore, cmdBuf);
+        // The cube spins: its world matrix is sent per draw, not baked into the vertices.
+        const float seconds = (float)SDL_GetTicks() / 1000.0f;
+        cube->Transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 4.0f, -6.0f)) *
+            glm::rotate(glm::mat4(1.0f), seconds * 0.6f, glm::normalize(glm::vec3(0.3f, 1.0f, 0.1f))) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(2.0f));
+
+        renderer->Draw(cmdBuf, *floor);
+        renderer->Draw(cmdBuf, *cube);
     };
     while (!shouldClose)
     {

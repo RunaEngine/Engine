@@ -26,6 +26,8 @@ set(ENGINE_PATH_VERSION ${CMAKE_PROJECT_VERSION_PATCH})
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Source/Config.hpp.in ${CMAKE_CURRENT_SOURCE_DIR}/Source/Config.hpp @ONLY)
 
 file(GLOB_RECURSE ENGINE_SOURCES Source/*.hpp Source/*.cpp)
+# Editor code and standalone programs are not part of the runtime executable.
+list(FILTER ENGINE_SOURCES EXCLUDE REGEX ".*/Source/(Editor|Programs)/.*")
 
 add_executable(Runa)
 target_include_directories(Runa
@@ -55,6 +57,7 @@ target_link_libraries(Runa
         #OBJ LIBRARY
         cgltf
         yyjson
+        basisu_transcoder
         #COMPRESSION
         zstd::libzstd
         #UTILS
@@ -102,6 +105,15 @@ copy_target_shared_dlls(Runa
 ]]
 #include(Content/Content.cmake)
 copy_resources_to_target(Runa)
+
+# Asset importer: source glTF -> engine glTF with KTX2 textures. Holds the texture encoder,
+# which must stay out of the runtime.
+add_executable(RunaImport Source/Programs/AssetImporter/main.cpp)
+target_include_directories(RunaImport PRIVATE ${CMAKE_SOURCE_DIR}/Source)
+target_link_libraries(RunaImport PRIVATE SDL3-static cgltf yyjson glm-header-only stb basisu_encoder)
+set_target_properties(RunaImport PROPERTIES FOLDER "Programs")
+
+include(Contents/Cook.cmake)
 
 option(ENGINE_BUILD_TESTS "Build engine tests" ON)
 if(ENGINE_BUILD_TESTS)

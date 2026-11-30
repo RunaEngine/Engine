@@ -7,6 +7,14 @@
 #include <NRI.h>
 #include <vector>
 
+struct NRIPipelineOptions
+{
+    nri::CullMode CullMode = nri::CullMode::BACK;
+    bool bAlphaBlend = false;                       // premultiplied-free "over" blending, depth test without depth write
+    std::vector<nri::RootConstantDesc> RootConstants;
+    uint32_t RootRegisterSpace = 0;                 // must differ from every descriptor set's registerSpace
+};
+
 class NRIPipeline : public Object
 {
 private:
@@ -29,12 +37,16 @@ public:
     ~NRIPipeline() override { Deinit(); }
 
     bool Init(SharedPtr<NRIShader> vertexShader, SharedPtr<NRIShader> fragmentShader,
-        const std::vector<nri::DescriptorSetDesc>& descriptorSets = {})
+        const std::vector<nri::DescriptorSetDesc>& descriptorSets = {},
+        const NRIPipelineOptions& options = {})
     {
         Deinit();
 
         // Pipeline layout
         nri::PipelineLayoutDesc layoutDesc = {};
+        layoutDesc.rootRegisterSpace = options.RootRegisterSpace;
+        layoutDesc.rootConstants = options.RootConstants.empty() ? nullptr : options.RootConstants.data();
+        layoutDesc.rootConstantNum = (uint32_t)options.RootConstants.size();
         layoutDesc.descriptorSets = descriptorSets.empty() ? nullptr : descriptorSets.data();
         layoutDesc.descriptorSetNum = (uint32_t)descriptorSets.size();
         layoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
@@ -64,7 +76,7 @@ public:
         // Rasterization
         nri::RasterizationDesc rasterization = {};
         rasterization.fillMode = nri::FillMode::SOLID;
-        rasterization.cullMode = nri::CullMode::BACK;
+        rasterization.cullMode = options.CullMode;
         rasterization.frontCounterClockwise = true;
 
         // Multisample
@@ -74,13 +86,13 @@ public:
 
         // Blend (opaco por padrão, igual ao WebGPU original)
         nri::BlendDesc colorBlend = {};
-        colorBlend.srcFactor = nri::BlendFactor::ONE;
-        colorBlend.dstFactor = nri::BlendFactor::ZERO;
+        colorBlend.srcFactor = options.bAlphaBlend ? nri::BlendFactor::SRC_ALPHA : nri::BlendFactor::ONE;
+        colorBlend.dstFactor = options.bAlphaBlend ? nri::BlendFactor::ONE_MINUS_SRC_ALPHA : nri::BlendFactor::ZERO;
         colorBlend.op = nri::BlendOp::ADD;
 
         nri::BlendDesc alphaBlend = {};
         alphaBlend.srcFactor = nri::BlendFactor::ONE;
-        alphaBlend.dstFactor = nri::BlendFactor::ZERO;
+        alphaBlend.dstFactor = options.bAlphaBlend ? nri::BlendFactor::ONE_MINUS_SRC_ALPHA : nri::BlendFactor::ZERO;
         alphaBlend.op = nri::BlendOp::ADD;
 
         nri::ColorAttachmentDesc colorAttachment = {};
@@ -88,12 +100,12 @@ public:
         colorAttachment.colorBlend = colorBlend;
         colorAttachment.alphaBlend = alphaBlend;
         colorAttachment.colorWriteMask = nri::ColorWriteBits::RGBA;
-        colorAttachment.blendEnabled = false;
+        colorAttachment.blendEnabled = options.bAlphaBlend;
 
         // Depth stencil
         nri::DepthAttachmentDesc depthAttachment = {};
         depthAttachment.compareOp = nri::CompareOp::LESS;
-        depthAttachment.write = true;
+        depthAttachment.write = !options.bAlphaBlend;
 
         nri::OutputMergerDesc outputMerger = {};
         outputMerger.colors = &colorAttachment;

@@ -12,9 +12,11 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/vector_angle.hpp>
 
+// Must match CameraData in the shaders (Standard.slang).
 struct alignas(256) CameraData
 {
     glm::mat4 ViewProj;
+    glm::vec4 Position;
 };
 
 class NRICamera : public Object
@@ -59,7 +61,7 @@ public:
 
     bool Init()
     {
-        uint64_t alignedSize = NRIUtils::GetAlignedSize(sizeof(glm::mat4), 256);
+        uint64_t alignedSize = NRIUtils::GetAlignedSize(sizeof(CameraData), 256);
 
         if (!CameraBuffer.Init(alignedSize, nri::BufferUsageBits::CONSTANT, nri::MemoryLocation::HOST_UPLOAD))
             return false;
@@ -175,6 +177,7 @@ public:
 
         CameraData data = {};
         data.ViewProj = ProjMatrix * ViewMatrix;
+        data.Position = glm::vec4(Position, 1.0f);
         std::memcpy(
             CameraBufferMemory,
             &data,

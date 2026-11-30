@@ -8,15 +8,20 @@
 #include <array>
 #include <vector>
 
+static_assert(sizeof(glm::vec3) == 12 && sizeof(glm::vec2) == 8, "NRIVertex expects tightly packed glm vectors");
 
-struct alignas(256) NRIVertex
+
+// Tightly packed (32 bytes). Vulkan locations follow the order the shader declares its
+// inputs (POSITION = 0, TEXCOORD0 = 1); NORMAL takes the next free location.
+struct NRIVertex
 {
-    glm::vec3 Position;
-    glm::vec2 TexCoord;
+    glm::vec3 Position = glm::vec3(0.0f);
+    glm::vec2 TexCoord = glm::vec2(0.0f);
+    glm::vec3 Normal = glm::vec3(0.0f, 1.0f, 0.0f);
 
     static const nri::VertexAttributeDesc* GetAttributes(uint32_t& outCount)
     {
-        static const std::array<nri::VertexAttributeDesc, 2> attributes =
+        static const std::array<nri::VertexAttributeDesc, 3> attributes =
         {
             nri::VertexAttributeDesc
             {
@@ -33,6 +38,15 @@ struct alignas(256) NRIVertex
                 .vk = {1},
                 .offset = offsetof(NRIVertex, TexCoord),
                 .format = nri::Format::RG32_SFLOAT,
+                .streamIndex = 0
+            },
+
+            nri::VertexAttributeDesc
+            {
+                .d3d = {"NORMAL", 0},
+                .vk = {2},
+                .offset = offsetof(NRIVertex, Normal),
+                .format = nri::Format::RGB32_SFLOAT,
                 .streamIndex = 0
             }
         };

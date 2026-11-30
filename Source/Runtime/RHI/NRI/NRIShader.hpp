@@ -84,7 +84,8 @@ public:
                                     ? SLANG_DXIL
                                     : SLANG_SPIRV;
 
-        if (!CompileAndExtract(hlslSource, entryPointName.c_str(), stage, target))
+        const bool isSlang = filepath.extension() == ".slang";
+        if (!CompileAndExtract(hlslSource, filename, isSlang, entryPointName.c_str(), stage, target))
         {
             return false;
         }
@@ -103,7 +104,8 @@ public:
     }
 
 private:
-    bool CompileAndExtract(const std::string& shaderSource, const char* entryPointName, SlangStage stage, SlangCompileTarget target)
+    bool CompileAndExtract(const std::string& shaderSource, const std::string& sourceName, bool isSlang,
+        const char* entryPointName, SlangStage stage, SlangCompileTarget target)
     {
         slang::IGlobalSession* globalSession = GetGlobalSession();
         if (!globalSession) return false;
@@ -122,8 +124,8 @@ private:
         slang::ICompileRequest* request = nullptr;
         session->createCompileRequest(&request);
 
-        int translationUnitIndex = request->addTranslationUnit(SLANG_SOURCE_LANGUAGE_HLSL, nullptr);
-        request->addTranslationUnitSourceString(translationUnitIndex, "memory_shader.hlsl", shaderSource.c_str());
+        int translationUnitIndex = request->addTranslationUnit(isSlang ? SLANG_SOURCE_LANGUAGE_SLANG : SLANG_SOURCE_LANGUAGE_HLSL, nullptr);
+        request->addTranslationUnitSourceString(translationUnitIndex, sourceName.c_str(), shaderSource.c_str());
 
         int entryPointIndex = request->addEntryPoint(translationUnitIndex, entryPointName, stage);
 

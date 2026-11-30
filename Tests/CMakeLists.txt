@@ -9,3 +9,10 @@ set_target_properties(RunaAssetTests PROPERTIES FOLDER "Tests")
 add_test(NAME AssetTests
         COMMAND RunaAssetTests ${CMAKE_SOURCE_DIR}/Contents/Resources/Cube/cube.glb ${CMAKE_CURRENT_BINARY_DIR}/AssetTestOutput)
 
+# Texture pipeline: encoder (tool side) + KTX2 decoder (runtime side), without a GPU.
+add_executable(RunaTextureTests TextureTests.cpp)
+target_include_directories(RunaTextureTests PRIVATE ${CMAKE_SOURCE_DIR}/Source)
+target_link_libraries(RunaTextureTests PRIVATE SDL3-static cgltf yyjson glm-header-only stb basisu_encoder)
+set_target_properties(RunaTextureTests PROPERTIES FOLDER "Tests")
+
+add_test(NAME TextureTests COMMAND RunaTextureTests ${CMAKE_CURRENT_BINARY_DIR}/TextureTestOutput)

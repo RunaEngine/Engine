@@ -30,3 +30,6 @@ add_subdirectory(${THIRDPARTY_DIR}/cgltf)
 #UTILS LIBRARY
 add_subdirectory(${THIRDPARTY_DIR}/bsthreadpool)
 add_subdirectory(${THIRDPARTY_DIR}/yyjson)
+
+#TEXTURE COMPRESSION (KTX2 / Basis Universal)
+add_subdirectory(${THIRDPARTY_DIR}/basisu)
