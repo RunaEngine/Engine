@@ -29,4 +29,4 @@ add_subdirectory(${THIRDPARTY_DIR}/cgltf)
 
 #UTILS LIBRARY
 add_subdirectory(${THIRDPARTY_DIR}/bsthreadpool)
-add_subdirectory(${THIRDPARTY_DIR}/simdjson)
+add_subdirectory(${THIRDPARTY_DIR}/yyjson)

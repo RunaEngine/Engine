@@ -54,6 +54,7 @@ target_link_libraries(Runa
         stbimageresize
         #OBJ LIBRARY
         cgltf
+        yyjson
         #COMPRESSION
         zstd::libzstd
         #UTILS
@@ -101,5 +102,11 @@ copy_target_shared_dlls(Runa
 ]]
 #include(Content/Content.cmake)
 copy_resources_to_target(Runa)
+
+option(ENGINE_BUILD_TESTS "Build engine tests" ON)
+if(ENGINE_BUILD_TESTS)
+        enable_testing()
+        add_subdirectory(Tests)
+endif()
 
 
