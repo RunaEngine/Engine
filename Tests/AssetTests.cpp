@@ -74,7 +74,7 @@ static bool SameDocument(const AssetDocument& a, const AssetDocument& b)
     {
         const NodeData& na = a.Nodes[n];
         const NodeData& nb = b.Nodes[n];
-        if (na.Name != nb.Name || na.MeshIndex != nb.MeshIndex || na.Children != nb.Children ||
+        if (na.Name != nb.Name || na.MeshIndex != nb.MeshIndex || na.LightIndex != nb.LightIndex || na.Children != nb.Children ||
             na.Translation != nb.Translation || na.Rotation != nb.Rotation || na.Scale != nb.Scale ||
             na.Extras.Dump() != nb.Extras.Dump())
             return false;
@@ -98,8 +98,20 @@ static bool SameDocument(const AssetDocument& a, const AssetDocument& b)
             sa.WrapS != sb.WrapS || sa.WrapT != sb.WrapT || sa.Extras.Dump() != sb.Extras.Dump())
             return false;
     }
-    if (a.Textures.size() != b.Textures.size() || a.Samplers.size() != b.Samplers.size() || a.Images.size() != b.Images.size())
+    if (a.Textures.size() != b.Textures.size() || a.Samplers.size() != b.Samplers.size() || a.Images.size() != b.Images.size() ||
+        a.Lights.size() != b.Lights.size())
         return false;
+    for (size_t i = 0; i < a.Lights.size(); ++i)
+    {
+        const LightData& la = a.Lights[i];
+        const LightData& lb = b.Lights[i];
+        const bool spot = la.Type == ELightType::Spot;
+        const bool ranged = la.Type != ELightType::Directional;
+        if (la.Name != lb.Name || la.Type != lb.Type || la.Color != lb.Color || la.Intensity != lb.Intensity ||
+            (ranged && la.Range != lb.Range) || (spot && (la.InnerConeAngle != lb.InnerConeAngle || la.OuterConeAngle != lb.OuterConeAngle)) ||
+            la.bCastShadows != lb.bCastShadows || la.Extras.Dump() != lb.Extras.Dump())
+            return false;
+    }
     for (size_t i = 0; i < a.Images.size(); ++i)
     {
         const ImageData& ia = a.Images[i];
@@ -376,6 +388,51 @@ static void TestBasisuExtension(const std::filesystem::path& outDir)
     CHECK(ReadText(requiredText).find("\"extensionsRequired\"") != std::string::npos);
 }
 
+static void TestLights(const std::filesystem::path& outDir)
+{
+    AssetDocument doc;
+    doc.Type = EAssetType::Map;
+    LightData sun;
+    sun.Name = "Sun";
+    sun.Type = ELightType::Directional;
+    sun.Color = glm::vec3(1.0f, 0.95f, 0.8f);
+    sun.Intensity = 3.0f;
+    LightData lamp;
+    lamp.Name = "Lamp";
+    lamp.Type = ELightType::Point;
+    lamp.Intensity = 40.0f;
+    lamp.Range = 12.0f;
+    lamp.bCastShadows = false;
+    lamp.Extras.Set("flicker", true);
+    LightData spot;
+    spot.Name = "Spot";
+    spot.Type = ELightType::Spot;
+    spot.InnerConeAngle = 0.25f;
+    spot.OuterConeAngle = 0.5f;
+    doc.Lights = { sun, lamp, spot };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        NodeData node;
+        node.Name = "LightNode" + std::to_string(i);
+        node.LightIndex = i;
+        node.Translation = glm::vec3((float)i, 2.0f, 0.0f);
+        doc.Nodes.push_back(node);
+    }
+    doc.Scenes.push_back({ "Lights", { 0, 1, 2 }, {} });
+    doc.DefaultScene = 0;
+
+    for (EGltfFormat format : { EGltfFormat::Text, EGltfFormat::Binary })
+    {
+        std::filesystem::path saved = GltfSerializer::Save(outDir / "Lights", doc, format);
+        AssetDocument reloaded;
+        CHECK(GltfSerializer::Load(saved, reloaded));
+        CHECK(SameDocument(doc, reloaded));
+        if (reloaded.Lights.size() == 3)
+            CHECK(!reloaded.Lights[1].bCastShadows && reloaded.Lights[1].Extras.Get<bool>("flicker", false));
+    }
+}
+
 static void TestLargeMesh(const std::filesystem::path& outDir)
 {
     // More than 65535 vertices: forces 32-bit indices.
@@ -387,7 +444,10 @@ static void TestLargeMesh(const std::filesystem::path& outDir)
     for (uint32_t i = 0; i + 2 < count; i += 3) mesh.Indices.insert(mesh.Indices.end(), { i, i + 1, i + 2 });
     mesh.SubMeshes.push_back({ 0, (uint32_t)mesh.Indices.size(), -1, {} });
     doc.Meshes.push_back(std::move(mesh));
-    doc.Nodes.push_back({ "Big", {}, glm::quat(1, 0, 0, 0), glm::vec3(1), 0, {}, {} });
+    NodeData big;
+    big.Name = "Big";
+    big.MeshIndex = 0;
+    doc.Nodes.push_back(big);
     doc.Scenes.push_back({ "", { 0 }, {} });
 
     std::filesystem::path saved = GltfSerializer::Save(outDir / "Big.glb", doc);
@@ -429,6 +489,7 @@ int main(int argc, char** argv)
     TestMaterials(outDir);
     TestHandWrittenGltf(outDir);
     TestBasisuExtension(outDir);
+    TestLights(outDir);
     TestLargeMesh(outDir);
     TestInvalid(outDir);
 

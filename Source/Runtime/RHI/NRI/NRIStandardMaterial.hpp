@@ -2,13 +2,13 @@
 
 // GPU side of a material that follows the Standard.slang binding layout:
 //   set 0 (space0): b0 params, t1..t5 textures, s6..s10 samplers
-//   set 1 (space1): b0 camera
+//   set 1 (space1): b0 camera, b1 lights, t2 shadow map, s3 shadow sampler (NRIFrameResources)
 //   root constants (space2): NRIObjectConstants
 // Any custom material shader must declare the same layout.
 
 #include "Engine/Core/Object.hpp"
 #include "Runtime/RHI/NRI/NRIBuffer.hpp"
-#include "Runtime/RHI/NRI/NRICamera.hpp"
+#include "Runtime/RHI/NRI/NRIFrameResources.hpp"
 #include "Runtime/RHI/NRI/NRIPipeline.hpp"
 #include "Runtime/RHI/NRI/NRIShader.hpp"
 #include "Runtime/RHI/NRI/NRITexture.hpp"
@@ -62,7 +62,7 @@ class NRIStandardMaterial : public Object
 {
 private:
     static constexpr uint32_t MATERIAL_SET = 0;
-    static constexpr uint32_t CAMERA_SET = 1;
+    static constexpr uint32_t FRAME_SET = 1;
     static constexpr uint32_t ROOT_REGISTER_SPACE = 2;
     static constexpr uint32_t TEXTURE_BASE_REGISTER = 1;
     static constexpr uint32_t SAMPLER_BASE_REGISTER = TEXTURE_BASE_REGISTER + MATERIAL_TEXTURE_COUNT;
@@ -74,7 +74,7 @@ private:
 
     SharedPtr<NRIShader> VertexShader;
     SharedPtr<NRIShader> FragmentShader;
-    SharedPtr<NRICamera> Camera;
+    SharedPtr<NRIFrameResources> Frame;
     NRIMaterialTextures Textures;
     NRIMaterialParams Params;
     bool bAlphaBlend = false;
@@ -84,7 +84,7 @@ private:
     nri::Descriptor* ParamsView = nullptr;
     nri::DescriptorPool* DescriptorPool = nullptr;
     nri::DescriptorSet* MaterialSet = nullptr;
-    nri::DescriptorSet* CameraSet = nullptr;
+    nri::DescriptorSet* FrameSet = nullptr;
     UniquePtr<NRIPipeline> Pipeline;
 
 public:
@@ -96,11 +96,11 @@ public:
     ~NRIStandardMaterial() override { Deinit(); }
 
     // Every texture slot must be set (use 1x1 default textures for unused slots).
-    bool Init(SharedPtr<NRICamera> camera, SharedPtr<NRIShader> vertexShader, SharedPtr<NRIShader> fragmentShader,
+    bool Init(SharedPtr<NRIFrameResources> frame, SharedPtr<NRIShader> vertexShader, SharedPtr<NRIShader> fragmentShader,
         const NRIMaterialParams& params, const NRIMaterialTextures& textures, bool alphaBlend, bool doubleSided)
     {
         Deinit();
-        Camera = camera;
+        Frame = frame;
         VertexShader = vertexShader;
         FragmentShader = fragmentShader;
         Params = params;
@@ -148,11 +148,11 @@ public:
         Pipeline = nullptr;
         if (DescriptorPool) { ICore.DestroyDescriptorPool(DescriptorPool); DescriptorPool = nullptr; }
         MaterialSet = nullptr;
-        CameraSet = nullptr;
+        FrameSet = nullptr;
         if (ParamsView) { ICore.DestroyDescriptor(ParamsView); ParamsView = nullptr; }
         ParamsBuffer.Deinit();
         Textures = {};
-        Camera = nullptr;
+        Frame = nullptr;
     }
 
     // Recreates samplers and the pipeline after MSAA / anisotropy changes.
@@ -187,8 +187,8 @@ public:
         ICore.CmdSetDescriptorSet(*commandBuffer, materialSet);
 
         nri::SetDescriptorSetDesc cameraSet = {};
-        cameraSet.setIndex = CAMERA_SET;
-        cameraSet.descriptorSet = CameraSet;
+        cameraSet.setIndex = FRAME_SET;
+        cameraSet.descriptorSet = FrameSet;
         ICore.CmdSetDescriptorSet(*commandBuffer, cameraSet);
     }
 
@@ -224,19 +224,27 @@ private:
         materialRanges[2].descriptorType = nri::DescriptorType::SAMPLER;
         materialRanges[2].shaderStages = nri::StageBits::FRAGMENT_SHADER;
 
-        nri::DescriptorRangeDesc cameraRange = {};
-        cameraRange.baseRegisterIndex = 0;
-        cameraRange.descriptorNum = 1;
-        cameraRange.descriptorType = nri::DescriptorType::CONSTANT_BUFFER;
-        cameraRange.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
+        std::array<nri::DescriptorRangeDesc, 3> frameRanges = {};
+        frameRanges[0].baseRegisterIndex = 0;   // b0 camera, b1 lights
+        frameRanges[0].descriptorNum = 2;
+        frameRanges[0].descriptorType = nri::DescriptorType::CONSTANT_BUFFER;
+        frameRanges[0].shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
+        frameRanges[1].baseRegisterIndex = 2;   // t2 shadow map
+        frameRanges[1].descriptorNum = 1;
+        frameRanges[1].descriptorType = nri::DescriptorType::TEXTURE;
+        frameRanges[1].shaderStages = nri::StageBits::FRAGMENT_SHADER;
+        frameRanges[2].baseRegisterIndex = 3;   // s3 shadow comparison sampler
+        frameRanges[2].descriptorNum = 1;
+        frameRanges[2].descriptorType = nri::DescriptorType::SAMPLER;
+        frameRanges[2].shaderStages = nri::StageBits::FRAGMENT_SHADER;
 
         std::vector<nri::DescriptorSetDesc> sets(2);
         sets[MATERIAL_SET].registerSpace = 0;
         sets[MATERIAL_SET].ranges = materialRanges.data();
         sets[MATERIAL_SET].rangeNum = (uint32_t)materialRanges.size();
-        sets[CAMERA_SET].registerSpace = 1;
-        sets[CAMERA_SET].ranges = &cameraRange;
-        sets[CAMERA_SET].rangeNum = 1;
+        sets[FRAME_SET].registerSpace = 1;
+        sets[FRAME_SET].ranges = frameRanges.data();
+        sets[FRAME_SET].rangeNum = (uint32_t)frameRanges.size();
 
         NRIPipelineOptions options;
         options.CullMode = bDoubleSided ? nri::CullMode::NONE : nri::CullMode::BACK;
@@ -253,18 +261,18 @@ private:
 
         if (DescriptorPool) { ICore.DestroyDescriptorPool(DescriptorPool); DescriptorPool = nullptr; }
         MaterialSet = nullptr;
-        CameraSet = nullptr;
+        FrameSet = nullptr;
 
         nri::DescriptorPoolDesc poolDesc = {};
         poolDesc.descriptorSetMaxNum = 2;
-        poolDesc.constantBufferMaxNum = 2;
-        poolDesc.textureMaxNum = MATERIAL_TEXTURE_COUNT;
-        poolDesc.samplerMaxNum = MATERIAL_TEXTURE_COUNT;
+        poolDesc.constantBufferMaxNum = 3;
+        poolDesc.textureMaxNum = MATERIAL_TEXTURE_COUNT + 1;
+        poolDesc.samplerMaxNum = MATERIAL_TEXTURE_COUNT + 1;
         if (ICore.CreateDescriptorPool(*Device, poolDesc, DescriptorPool) != nri::Result::SUCCESS)
             return false;
 
         if (ICore.AllocateDescriptorSets(*DescriptorPool, *Pipeline->PipelineLayout, MATERIAL_SET, &MaterialSet, 1, 0) != nri::Result::SUCCESS ||
-            ICore.AllocateDescriptorSets(*DescriptorPool, *Pipeline->PipelineLayout, CAMERA_SET, &CameraSet, 1, 0) != nri::Result::SUCCESS)
+            ICore.AllocateDescriptorSets(*DescriptorPool, *Pipeline->PipelineLayout, FRAME_SET, &FrameSet, 1, 0) != nri::Result::SUCCESS)
             return false;
 
         std::array<nri::Descriptor*, MATERIAL_TEXTURE_COUNT> views = {};
@@ -274,13 +282,17 @@ private:
             views[i] = Textures[i]->TextureView;
             samplers[i] = Textures[i]->Sampler;
         }
-        nri::Descriptor* cameraView = Camera->CameraBufferDescriptor;
+        nri::Descriptor* frameBuffers[2] = { Frame->Camera->CameraBufferDescriptor, Frame->LightView };
+        nri::Descriptor* shadowMap = Frame->ShadowMap.ShaderResource;
+        nri::Descriptor* shadowSampler = Frame->ShadowMap.ComparisonSampler;
 
-        std::array<nri::UpdateDescriptorRangeDesc, 4> updates = {};
+        std::array<nri::UpdateDescriptorRangeDesc, 6> updates = {};
         updates[0] = { MaterialSet, 0, 0, (const nri::Descriptor* const*)&ParamsView, 1 };
         updates[1] = { MaterialSet, 1, 0, views.data(), MATERIAL_TEXTURE_COUNT };
         updates[2] = { MaterialSet, 2, 0, samplers.data(), MATERIAL_TEXTURE_COUNT };
-        updates[3] = { CameraSet, 0, 0, (const nri::Descriptor* const*)&cameraView, 1 };
+        updates[3] = { FrameSet, 0, 0, frameBuffers, 2 };
+        updates[4] = { FrameSet, 1, 0, (const nri::Descriptor* const*)&shadowMap, 1 };
+        updates[5] = { FrameSet, 2, 0, (const nri::Descriptor* const*)&shadowSampler, 1 };
         ICore.UpdateDescriptorRanges(updates.data(), (uint32_t)updates.size());
         return true;
     }

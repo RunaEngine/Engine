@@ -172,6 +172,30 @@ struct MaterialData
     Json Extras;
 };
 
+// KHR_lights_punctual. Lights point down their node's local -Z. Units follow the extension:
+// directional intensity in lux, point/spot in candela. Range 0 = infinite.
+inline constexpr const char* KHR_LIGHTS_PUNCTUAL = "KHR_lights_punctual";
+
+enum class ELightType : uint8_t
+{
+    Directional = 0,
+    Point,
+    Spot,
+};
+
+struct LightData
+{
+    std::string Name;
+    ELightType Type = ELightType::Point;
+    glm::vec3 Color = glm::vec3(1.0f);
+    float Intensity = 1.0f;
+    float Range = 0.0f;
+    float InnerConeAngle = 0.0f;                // radians, spot only
+    float OuterConeAngle = 0.7853981634f;       // pi/4, spot only
+    bool bCastShadows = true;                   // engine data: "runa.castShadows" in extras
+    Json Extras;                                // without "runa.castShadows"
+};
+
 struct NodeData
 {
     std::string Name;
@@ -179,6 +203,7 @@ struct NodeData
     glm::quat Rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     glm::vec3 Scale = glm::vec3(1.0f);
     int32_t MeshIndex = -1;
+    int32_t LightIndex = -1;
     std::vector<uint32_t> Children;
     Json Extras;
 
@@ -201,6 +226,7 @@ public:
     std::vector<TextureData> Textures;
     std::vector<ImageData> Images;
     std::vector<SamplerData> Samplers;
+    std::vector<LightData> Lights;
     std::vector<NodeData> Nodes;
     std::vector<SceneData> Scenes;
     int32_t DefaultScene = -1;
@@ -315,6 +341,11 @@ inline bool AssetDocument::Validate(std::string& outError) const
         if (node.MeshIndex >= (int32_t)Meshes.size())
         {
             outError = "node " + std::to_string(n) + ": invalid mesh index";
+            return false;
+        }
+        if (node.LightIndex >= (int32_t)Lights.size())
+        {
+            outError = "node " + std::to_string(n) + ": invalid light index";
             return false;
         }
         for (uint32_t child : node.Children)

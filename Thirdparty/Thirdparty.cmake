@@ -19,6 +19,7 @@ add_subdirectory(${THIRDPARTY_DIR}/glm)
 
 #USER INTERFACE LIBRARY
 add_subdirectory(${THIRDPARTY_DIR}/imgui)
+add_subdirectory(${THIRDPARTY_DIR}/imguizmo)
 
 #IMAGE LIBRARY
 add_subdirectory(${THIRDPARTY_DIR}/stb)

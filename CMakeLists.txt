@@ -51,6 +51,7 @@ target_link_libraries(Runa
         glm-header-only
         #USER INTERFACE LIBRARY
         imgui
+        imguizmo
         #IMAGE LIBRARY
         stb
         stbimageresize

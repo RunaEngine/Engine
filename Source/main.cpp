@@ -1,7 +1,11 @@
 #include "Runtime/RHI/RHI.hpp"
 #include "Runtime/Asset/GltfSerializer.hpp"
 #include "Runtime/Renderer/ModelRenderer.hpp"
+#include "Runtime/Scene/Scene.hpp"
+#include "Editor/SceneEditor.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/quaternion.hpp>
 
 // 200x200 floor with the UV checker repeated 100 times, built in code as an asset document.
 static SharedPtr<AssetDocument> CreateFloorDocument()
@@ -40,6 +44,46 @@ static SharedPtr<AssetDocument> CreateFloorDocument()
     return doc;
 }
 
+// cube.glb with a single material assigned to every submesh.
+static SharedPtr<AssetDocument> LoadCube(const MaterialData& material)
+{
+    auto doc = MakeShared<AssetDocument>();
+    if (!GltfSerializer::Load(GetBaseDir() / "Resources/Cube/cube.glb", *doc))
+        return nullptr;
+    doc->Materials.push_back(material);
+    for (MeshData& mesh : doc->Meshes)
+        for (SubMesh& sub : mesh.SubMeshes)
+            sub.MaterialIndex = 0;
+    return doc;
+}
+
+static MaterialData MakeMaterial(const char* name, const glm::vec4& color, float metallic, float roughness)
+{
+    MaterialData material;
+    material.Name = name;
+    material.BaseColorFactor = color;
+    material.MetallicFactor = metallic;
+    material.RoughnessFactor = roughness;
+    return material;
+}
+
+static Transform MakeTransform(const glm::vec3& position, const glm::vec3& scale = glm::vec3(1.0f))
+{
+    Transform transform;
+    transform.Position = position;
+    transform.Scale = scale;
+    return transform;
+}
+
+// Rotation that makes a light (which shines along local -Z) travel along `direction`.
+static Transform MakeLightTransform(const glm::vec3& position, const glm::vec3& direction)
+{
+    Transform transform;
+    transform.Position = position;
+    transform.Rotation = glm::rotation(glm::vec3(0.0f, 0.0f, -1.0f), glm::normalize(direction));
+    return transform;
+}
+
 int main(int argc, char** argv)
 {
     GConfig->Init("Sandbox");
@@ -72,23 +116,47 @@ int main(int argc, char** argv)
     if (!floor)
         return -1;
 
-    // Model loaded from glTF; it has no material, so give it one before creating the GPU model.
-    auto cubeAsset = MakeShared<AssetDocument>();
-    if (!GltfSerializer::Load(GetBaseDir() / "Resources/Cube/cube.glb", *cubeAsset))
-        return -1;
-    MaterialData cubeMaterial;
-    cubeMaterial.Name = "Red Plastic";
-    cubeMaterial.BaseColorFactor = glm::vec4(0.8f, 0.1f, 0.08f, 1.0f);
-    cubeMaterial.MetallicFactor = 0.0f;
-    cubeMaterial.RoughnessFactor = 0.35f;
-    cubeAsset->Materials.push_back(std::move(cubeMaterial));
-    for (MeshData& mesh : cubeAsset->Meshes)
-        for (SubMesh& sub : mesh.SubMeshes)
-            sub.MaterialIndex = 0;
+    Scene scene;
+    scene.AddDocument("Chao", floor);
 
-    SharedPtr<RenderModel> cube = renderer->CreateModel(cubeAsset);
-    if (!cube)
-        return -1;
+    struct CubeSpec { const char* Name; MaterialData Material; glm::vec3 Position; glm::vec3 Scale; };
+    const CubeSpec cubes[] = {
+        { "Cubo vermelho", MakeMaterial("Red Plastic", glm::vec4(0.8f, 0.1f, 0.08f, 1.0f), 0.0f, 0.35f), glm::vec3(0.0f, 1.0f, -6.0f), glm::vec3(2.0f) },
+        { "Cubo metalico", MakeMaterial("Gold", glm::vec4(1.0f, 0.78f, 0.34f, 1.0f), 1.0f, 0.3f), glm::vec3(-3.5f, 0.75f, -8.0f), glm::vec3(1.5f) },
+        { "Pilar", MakeMaterial("Concrete", glm::vec4(0.6f, 0.6f, 0.62f, 1.0f), 0.0f, 0.9f), glm::vec3(3.5f, 2.5f, -9.0f), glm::vec3(1.0f, 5.0f, 1.0f) },
+    };
+    for (const CubeSpec& spec : cubes)
+    {
+        SharedPtr<AssetDocument> doc = LoadCube(spec.Material);
+        SharedPtr<RenderModel> model = doc ? renderer->CreateModel(doc) : nullptr;
+        if (!model)
+            return -1;
+        scene.AddDocument(spec.Name, model, MakeTransform(spec.Position, spec.Scale));
+    }
+
+    LightComponent sun;
+    sun.Type = ELightType::Directional;
+    sun.Color = glm::vec3(1.0f, 0.95f, 0.85f);
+    sun.Intensity = 3.0f;
+    scene.AddLight("Sol", sun, MakeLightTransform(glm::vec3(0.0f, 8.0f, -4.0f), glm::vec3(-0.5f, -1.0f, -0.35f)));
+
+    LightComponent lamp;
+    lamp.Type = ELightType::Point;
+    lamp.Color = glm::vec3(1.0f, 0.55f, 0.2f);
+    lamp.Intensity = 15.0f;
+    lamp.Range = 12.0f;
+    scene.AddLight("Lampada", lamp, MakeTransform(glm::vec3(-2.0f, 2.0f, -4.5f)));
+
+    LightComponent spot;
+    spot.Type = ELightType::Spot;
+    spot.Color = glm::vec3(0.4f, 0.6f, 1.0f);
+    spot.Intensity = 120.0f;
+    spot.Range = 20.0f;
+    spot.InnerConeAngle = glm::radians(18.0f);
+    spot.OuterConeAngle = glm::radians(28.0f);
+    scene.AddLight("Holofote", spot, MakeLightTransform(glm::vec3(3.5f, 7.0f, -5.0f), glm::vec3(0.0f, -1.0f, -0.4f)));
+
+    SceneEditor editor(scene, *renderer);
 
     rhi->GCamera->Position = glm::vec3(0.0f, 5.0f, 0.0f);
 
@@ -121,20 +189,19 @@ int main(int argc, char** argv)
     };
     rhi->OnImgui = [&](nri::CommandBuffer* cmdBuf)
     {
-        ImGui::Begin("Visualizador da Scene");
-        ImGui::Text("FPS: %.2f", ImGui::GetIO().Framerate);
-        ImGui::End();
+        editor.Draw(*rhi->GCamera);
+    };
+    std::vector<RenderObject> renderObjects;
+    std::vector<RenderLight> renderLights;
+    rhi->OnPreRender = [&](nri::CommandBuffer* cmdBuf)
+    {
+        scene.Gather(renderObjects, renderLights);
+        renderer->BeginFrame(renderObjects, renderLights);
+        renderer->RecordShadowPass(cmdBuf);
     };
     rhi->OnRender = [&](nri::CommandBuffer* cmdBuf)
     {
-        // The cube spins: its world matrix is sent per draw, not baked into the vertices.
-        const float seconds = (float)SDL_GetTicks() / 1000.0f;
-        cube->Transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 4.0f, -6.0f)) *
-            glm::rotate(glm::mat4(1.0f), seconds * 0.6f, glm::normalize(glm::vec3(0.3f, 1.0f, 0.1f))) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(2.0f));
-
-        renderer->Draw(cmdBuf, *floor);
-        renderer->Draw(cmdBuf, *cube);
+        renderer->RecordMainPass(cmdBuf);
     };
     while (!shouldClose)
     {

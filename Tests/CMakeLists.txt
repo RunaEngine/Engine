@@ -16,3 +16,11 @@ target_link_libraries(RunaTextureTests PRIVATE SDL3-static cgltf yyjson glm-head
 set_target_properties(RunaTextureTests PROPERTIES FOLDER "Tests")
 
 add_test(NAME TextureTests COMMAND RunaTextureTests ${CMAKE_CURRENT_BINARY_DIR}/TextureTestOutput)
+
+# Scene math: transform decomposition and selection ray casts.
+add_executable(RunaSceneTests SceneTests.cpp)
+target_include_directories(RunaSceneTests PRIVATE ${CMAKE_SOURCE_DIR}/Source)
+target_link_libraries(RunaSceneTests PRIVATE SDL3-static cgltf yyjson glm-header-only)
+set_target_properties(RunaSceneTests PROPERTIES FOLDER "Tests")
+
+add_test(NAME SceneTests COMMAND RunaSceneTests ${CMAKE_SOURCE_DIR}/Contents/Resources/Cube/cube.glb)

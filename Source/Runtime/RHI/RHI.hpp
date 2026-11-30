@@ -84,6 +84,8 @@ public:
     std::function<void(nri::CommandBuffer* commandBuffer)> OnBarrier;
     std::function<void(nri::CommandBuffer* commandBuffer)> OnUploadBarrier;
     std::function<void()> OnGraphicsSettingsChanged;
+    // Before the main render pass begins: extra passes (e.g. shadow maps) record their own rendering here.
+    std::function<void(nri::CommandBuffer* commandBuffer)> OnPreRender;
     std::function<void(nri::CommandBuffer* commandBuffer)> OnRender;
     std::function<void(nri::CommandBuffer* commandBuffer)> OnImgui;
 
@@ -601,6 +603,7 @@ private:
             StreamerCopyBatch = 0;
         }
         if (OnBarrier) OnBarrier(commandBuffer);
+        if (OnPreRender) OnPreRender(commandBuffer);
 
         // Step 1: Initial barriers configuration
         //std::vector<nri::TextureBarrierDesc> initialBarriers;

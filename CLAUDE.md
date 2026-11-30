@@ -11,10 +11,10 @@ export VCPKG_ROOT=$HOME/.local/share/vcpkg
 cmake --preset debug                      # Linux → Build/Linux/Debug
 cmake --build Build/Linux/Debug -j$(nproc)
 ./Build/Linux/Debug/Runa
-ctest --test-dir Build/Linux/Debug --output-on-failure   # AssetTests + TextureTests, sem janela nem GPU
+ctest --test-dir Build/Linux/Debug --output-on-failure   # AssetTests, TextureTests, SceneTests — sem janela nem GPU
 ```
 
-- Alvos: `Runa` (runtime/Sandbox), `RunaImport` (importador de assets, ferramenta), `CookContent` (cozinha `Contents/SourceAssets`), `RunaAssetTests` e `RunaTextureTests`.
+- Alvos: `Runa` (runtime/Sandbox), `RunaImport` (importador de assets, ferramenta), `CookContent` (cozinha `Contents/SourceAssets`), `RunaAssetTests`, `RunaTextureTests` e `RunaSceneTests`.
 - `file(GLOB_RECURSE)` do `Runa` **exclui `Source/Editor/` e `Source/Programs/`**: código de editor/ferramentas nunca entra no executável do runtime.
 - Presets: `debug`, `release` (Linux/Make) e `msvc-debug`, `msvc-release` (Visual Studio 2026).
 - Dependências de `Thirdparty/` vêm por `FetchContent` com tag fixa (`GIT_TAG`). Ao atualizar uma tag, conferir mudanças de API nos headers baixados em `Build/<OS>/<Config>/_deps/<lib>-src/` antes de alterar o código.
@@ -59,7 +59,7 @@ Core ← Asset   (Asset é só dado de CPU; Renderer e Scene podem incluir Asset
 - Tipos `nri::*` não saem de `Runtime/RHI/NRI/`. Camadas acima falam com interfaces `RHI*`.
 - Conceitos de alto nível (câmera, material, mesh, mipmap) pertencem ao `Renderer`, não ao backend.
 - `Asset` nunca inclui RHI/Renderer/SDL de janela: é testável sem GPU (`Tests/AssetTests.cpp`).
-- `Editor` pode incluir `Asset`/`Core`; o runtime nunca inclui `Editor`. Bibliotecas só de ferramenta (ex.: `basisu_encoder`) só são linkadas em `RunaImport` e nos testes.
+- `Editor` pode incluir qualquer módulo de `Runtime`; nada em `Runtime/` inclui `Editor`. O Sandbox (`Source/main.cpp`) é um programa e pode incluir `Editor` (ex.: `SceneEditor`). Bibliotecas só de ferramenta (ex.: `basisu_encoder`) só são linkadas em `RunaImport` e nos testes.
 - Meta: cada módulo vira uma biblioteca CMake (`Runa::Core`, `Runa::RHI`, ...) linkada só às suas dependências, substituindo o `GLOB_RECURSE` único.
 
 ## Estado atual (ponto de partida da migração)
@@ -133,17 +133,29 @@ O formato de asset da engine é **glTF 2.0**: `.gltf` (JSON + `.bin`) ou `.glb` 
 
 ## Renderização de modelos e materiais
 
-- `Runtime/Renderer/ModelRenderer.hpp`: `CreateModel(SharedPtr<const AssetDocument>)` → `RenderModel` (buffers por `MeshData`, um `NRIStandardMaterial` por `MaterialData`, material padrão glTF para submeshes sem material). `Draw` percorre a cena e desenha cada nó com **sua própria matriz** (root constants), opacos/mask primeiro e blend por último (sem ordenação por profundidade ainda). `RenderModel::Transform` posiciona o modelo inteiro.
+- `Runtime/Renderer/ModelRenderer.hpp`: `CreateModel(SharedPtr<const AssetDocument>)` → `RenderModel` (buffers por `MeshData`, um `NRIStandardMaterial` por `MaterialData`, material padrão glTF para submeshes sem material). Por frame: `BeginFrame(objetos, luzes)` → `RecordShadowPass` (em `RHI::OnPreRender`, fora do passe principal) → `RecordMainPass` (em `RHI::OnRender`). Cada nó é desenhado com **sua própria matriz** (root constants), opacos/mask primeiro e blend por último (sem ordenação por profundidade ainda).
 - O `ModelRenderer` também cuida das barreiras de upload das texturas que criou: ligar `RecordUploadBarriers` em `OnUploadBarrier`, `RecordBarriers` em `OnBarrier` e `OnGraphicsSettingsChanged` no callback de mesmo nome do `RHI`.
 - `Contents/Resources/Shaders/Standard.slang` define o **layout obrigatório de todo shader de material** (o `NRIStandardMaterial` monta o pipeline layout correspondente):
   - `space0`: `b0` `MaterialParams`, `t1..t5` (base color, metallic-roughness, normal, occlusion, emissive), `s6..s10` um sampler por textura.
-  - `space1`: `b0` `CameraData` (`ViewProj`, `Position`).
+  - `space1` (frame, `NRIFrameResources`): `b0` `CameraData` (`ViewProj`, `Position`), `b1` `LightData` (ambiente, até 16 luzes, matriz e parâmetros da sombra), `t2` shadow map, `s3` sampler de comparação.
   - root constants (`[[vk::push_constant]]`, `space2`): `ObjectData` (`Model`, `NormalMatrix`), 128 bytes — não aumentar (limite mínimo do Vulkan).
-  - Structs C++ espelho: `NRIMaterialParams`, `NRIObjectConstants` (`NRIStandardMaterial.hpp`) e `CameraData` (`NRICamera.hpp`); mudar um lado exige mudar o outro.
+  - Structs C++ espelho: `NRIMaterialParams`, `NRIObjectConstants` (`NRIStandardMaterial.hpp`), `NRILight`/`NRILightBufferData` (`NRIFrameResources.hpp`) e `CameraData` (`NRICamera.hpp`); mudar um lado exige mudar o outro.
 - Cor: texturas são `RGBA8_UNORM` e o swapchain é UNORM, então o shader decodifica sRGB (base color, emissive) e codifica a saída em sRGB manualmente.
 - Normal map sem tangentes: o shader monta o TBN por derivadas de tela.
-- Luz ainda fixa no shader (direcional + ambiente) até existirem componentes de luz. `runa.params` é preservado mas ainda não chega ao shader.
+- `runa.params` é preservado mas ainda não chega ao shader.
 - Texturas novas (`InitFromMemory`/`InitFromPixels`) sobem a cadeia de mips gerada na CPU (`InitFromMips` sobe mips prontos, ex. BC7 do KTX2); o caminho de mips na GPU (`NRIMipmap`) só é usado pelo `NRITexture::Init(path, ..., true)` legado.
+
+## Luzes, sombras e editor de cena
+
+- Luzes: `KHR_lights_punctual` no `AssetDocument` (`LightData`, `NodeData::LightIndex`; `runa.castShadows` retirado do `extras`). Unidades da extensão: direcional em lux, pontual/spot em candela, `Range` 0 = infinito. Luzes apontam para o −Z local.
+- Shader: laço sobre até `MAX_LIGHTS` (16) luzes com falloff de alcance do KHR e cone de spot; ambiente vem de `RenderSettings::AmbientColor`.
+- Sombra: **só a primeira luz direcional** com `bCastShadows` (e `RenderSettings::bShadows`). Shadow map D32 2048² (`NRIShadowMap`), projeção ortográfica que cobre uma esfera de `ShadowDistance` à frente da câmera, centro alinhado a texels (sem tremulação), bias de profundidade + offset na normal, PCF 3×3. `Shadow.slang` é só vertex shader, com root constants (modelo + view-proj da luz). Superfícies blend não projetam sombra; mask projeta sombra cheia.
+- Não implementado ainda: sombras de luzes pontuais/spot, cascatas, ordenação de transparentes.
+- Os buffers de câmera e de luzes são únicos (não um por frame em voo): a CPU reescreve enquanto a GPU pode ler o frame anterior. Pré-existente com a câmera; corrigir exige constantes por frame (root descriptors + ring do streamer).
+- `Runtime/Scene/`: `Scene` (lista plana de `SceneObject` com `Transform`, `Model` e/ou `LightComponent`; `Gather` monta objetos e luzes do frame; `AddDocument` também cria as luzes do glTF), `Transform.hpp` e `SceneRayCast.hpp` (sem GPU, testados em `Tests/SceneTests.cpp`).
+- `Source/Editor/SceneEditor.hpp` (ImGui + ImGuizmo, commit fixo em `Thirdparty/imguizmo`): clique esquerdo seleciona modelo (ray cast nos triângulos) ou luz (ícone); **gizmo sempre em `ImGuizmo::WORLD`** para mover/rotacionar — o ImGuizmo força a escala nos eixos do objeto (escala em eixo do mundo num objeto rotacionado exigiria cisalhamento, impossível em TRS). Atalhos W/E/R, Esc; painéis Ferramentas, Cena, Propriedades.
+- Câmera: só olha e voa (WASD/Espaço/Ctrl/Shift) **enquanto o botão direito está pressionado**, deixando W/E/R livres para o editor.
+- O ImGui só começa o frame dentro do passe principal (depois de `OnRender`), então edições do gizmo aparecem no frame seguinte.
 
 ## Convenções de código
 

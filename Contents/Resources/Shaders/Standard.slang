@@ -5,7 +5,7 @@
 //   space0 (material)  b0 MaterialParams
 //                      t1 base color, t2 metallic-roughness, t3 normal, t4 occlusion, t5 emissive
 //                      s6..s10 one sampler per texture, same order
-//   space1 (camera)    b0 CameraData
+//   space1 (frame)     b0 CameraData, b1 LightData, t2 shadow map, s3 shadow comparison sampler
 //   root constants     ObjectData (model + normal matrix), register space 2
 //
 // Matrices are uploaded from glm (column-major) and used as mul(vector, matrix).
@@ -16,6 +16,29 @@ struct CameraData
 {
     float4x4 ViewProj;
     float4 Position;
+};
+
+// Must match NRILight / NRILightBufferData (NRIFrameResources.hpp).
+static const uint MAX_LIGHTS = 16;
+static const float LIGHT_DIRECTIONAL = 0.0;
+static const float LIGHT_POINT = 1.0;
+static const float LIGHT_SPOT = 2.0;
+
+struct Light
+{
+    float4 PositionRange;       // xyz world position, w range (0 = infinite)
+    float4 DirectionType;       // xyz direction the light travels, w type
+    float4 ColorIntensity;      // rgb color, a intensity
+    float4 SpotShadow;          // x cos(inner cone), y cos(outer cone), z casts the shadow map (1/0)
+};
+
+struct LightData
+{
+    float4 AmbientColor;        // rgb ambient radiance
+    uint4 Info;                 // x light count, y shadows enabled
+    float4x4 ShadowViewProj;
+    float4 ShadowParams;        // x 1 / map size, y depth bias, z normal offset (world units), w unused
+    Light Lights[MAX_LIGHTS];
 };
 
 struct MaterialParams
@@ -55,13 +78,12 @@ static const uint MATERIAL_FLAG_DOUBLE_SIDED = 1u << 2;
 [[vk::binding(10, 0)]] SamplerState EmissiveSampler : register(s10, space0);
 
 [[vk::binding(0, 1)]] ConstantBuffer<CameraData> camera : register(b0, space1);
+[[vk::binding(1, 1)]] ConstantBuffer<LightData> lighting : register(b1, space1);
+[[vk::binding(2, 1)]] Texture2D ShadowMap : register(t2, space1);
+[[vk::binding(3, 1)]] SamplerComparisonState ShadowSampler : register(s3, space1);
 
 [[vk::push_constant]] ConstantBuffer<ObjectData> object : register(b0, space2);
 
-// Fixed scene lighting until the engine has light components.
-static const float3 LIGHT_DIRECTION = float3(-0.4, -1.0, -0.3); // direction the light travels
-static const float3 LIGHT_COLOR = float3(3.0, 2.9, 2.7);
-static const float3 AMBIENT_COLOR = float3(0.30, 0.32, 0.36);
 static const float PI = 3.14159265;
 
 struct VertexInput
@@ -140,6 +162,32 @@ float3 FresnelSchlick(float cosTheta, float3 f0)
     return f0 + (1.0 - f0) * pow(1.0 - cosTheta, 5.0);
 }
 
+// 1 = lit, 0 = in shadow. The position is pushed along the normal (scaled by how grazing the light is)
+// to avoid self-shadowing acne, then compared with a 3x3 PCF kernel.
+float SampleShadow(float3 worldPosition, float3 worldNormal, float3 lightDir)
+{
+    float grazing = 1.0 - saturate(dot(worldNormal, lightDir));
+    float3 offsetPosition = worldPosition + worldNormal * lighting.ShadowParams.z * (0.5 + grazing);
+    float4 lightClip = mul(float4(offsetPosition, 1.0), lighting.ShadowViewProj);
+    float3 ndc = lightClip.xyz / lightClip.w;
+    // Clip space follows the D3D convention on every API (NRI flips the Vulkan viewport): +Y is the top row.
+    float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (any(uv < 0.0) || any(uv > 1.0) || ndc.z > 1.0)
+        return 1.0;
+
+    float reference = ndc.z - lighting.ShadowParams.y;
+    float texel = lighting.ShadowParams.x;
+    float lit = 0.0;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+            lit += ShadowMap.SampleCmpLevelZero(ShadowSampler, uv + float2(x, y) * texel, reference);
+    }
+    return lit / 9.0;
+}
+
 float4 fs_main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
     float4 baseColorSample = BaseColorTexture.Sample(BaseColorSampler, input.TexCoord);
@@ -164,24 +212,61 @@ float4 fs_main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Targe
     }
 
     float3 viewDir = normalize(camera.Position.xyz - input.WorldPosition);
-    float3 lightDir = normalize(-LIGHT_DIRECTION);
-    float3 halfDir = normalize(viewDir + lightDir);
-
-    float nDotL = saturate(dot(normal, lightDir));
     float nDotV = max(dot(normal, viewDir), 1e-4);
-    float nDotH = saturate(dot(normal, halfDir));
-    float vDotH = saturate(dot(viewDir, halfDir));
-
     float3 f0 = lerp(float3(0.04, 0.04, 0.04), baseColor.rgb, metallic);
-    float3 fresnel = FresnelSchlick(vDotH, f0);
-    float3 specular = DistributionGGX(nDotH, roughness) * GeometrySmith(nDotV, nDotL, roughness) * fresnel / max(4.0 * nDotV * nDotL, 1e-4);
-    float3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * baseColor.rgb / PI;
+
+    float3 direct = float3(0.0, 0.0, 0.0);
+    uint lightCount = min(lighting.Info.x, MAX_LIGHTS);
+    for (uint i = 0; i < lightCount; ++i)
+    {
+        Light light = lighting.Lights[i];
+        float3 lightDir;
+        float attenuation = 1.0;
+
+        if (light.DirectionType.w == LIGHT_DIRECTIONAL)
+        {
+            lightDir = -light.DirectionType.xyz;
+        }
+        else
+        {
+            float3 toLight = light.PositionRange.xyz - input.WorldPosition;
+            float distanceSq = max(dot(toLight, toLight), 1e-4);
+            lightDir = toLight * rsqrt(distanceSq);
+            attenuation = 1.0 / distanceSq;
+            // KHR_lights_punctual recommended range falloff
+            if (light.PositionRange.w > 0.0)
+            {
+                float ratio = distanceSq / (light.PositionRange.w * light.PositionRange.w);
+                attenuation *= saturate(1.0 - ratio * ratio) * saturate(1.0 - ratio * ratio);
+            }
+            if (light.DirectionType.w == LIGHT_SPOT)
+            {
+                float cd = dot(light.DirectionType.xyz, -lightDir);
+                float t = saturate((cd - light.SpotShadow.y) / max(light.SpotShadow.x - light.SpotShadow.y, 1e-4));
+                attenuation *= t * t;
+            }
+        }
+
+        float nDotL = saturate(dot(normal, lightDir));
+        if (nDotL <= 0.0 || attenuation <= 0.0) continue;
+
+        if (light.SpotShadow.z > 0.5 && lighting.Info.y != 0)
+            attenuation *= SampleShadow(input.WorldPosition, normalize(input.WorldNormal), lightDir);
+
+        float3 halfDir = normalize(viewDir + lightDir);
+        float nDotH = saturate(dot(normal, halfDir));
+        float vDotH = saturate(dot(viewDir, halfDir));
+        float3 fresnel = FresnelSchlick(vDotH, f0);
+        float3 specular = DistributionGGX(nDotH, roughness) * GeometrySmith(nDotV, nDotL, roughness) * fresnel / max(4.0 * nDotV * nDotL, 1e-4);
+        float3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * baseColor.rgb / PI;
+        direct += (diffuse + specular) * light.ColorIntensity.rgb * light.ColorIntensity.a * attenuation * nDotL;
+    }
 
     float occlusion = lerp(1.0, OcclusionTexture.Sample(OcclusionSampler, input.TexCoord).r, material.OcclusionStrength);
-    float3 ambient = AMBIENT_COLOR * baseColor.rgb * lerp(1.0, 0.5, metallic) * occlusion;
+    float3 ambient = lighting.AmbientColor.rgb * baseColor.rgb * lerp(1.0, 0.5, metallic) * occlusion;
     float3 emissive = SrgbToLinear(EmissiveTexture.Sample(EmissiveSampler, input.TexCoord).rgb) * material.EmissiveFactorAlphaCutoff.xyz;
 
-    float3 color = (diffuse + specular) * LIGHT_COLOR * nDotL + ambient + emissive;
+    float3 color = direct + ambient + emissive;
 
     // Simple exposure-preserving tone map before display encoding.
     color = color / (1.0 + color);

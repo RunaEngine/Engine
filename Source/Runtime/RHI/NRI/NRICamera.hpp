@@ -187,15 +187,17 @@ public:
 
     void Inputs(SDL_Event& event)
     {
-        glm::vec2 vec = GInput->InputVector(SDL_SCANCODE_D, SDL_SCANCODE_A, SDL_SCANCODE_W, SDL_SCANCODE_S);
-        glm::vec3 forward = glm::normalize(Orientation);
-        glm::vec3 right = glm::normalize(glm::cross(forward, Up));
-        Rotation = right * vec.x + forward * vec.y;
-        Rotation += Up * GInput->InputAxis(SDL_SCANCODE_SPACE, SDL_SCANCODE_LCTRL);
-        Speed = GInput->KeyPressed(SDL_SCANCODE_LSHIFT) ? 8.0f : 4.0f;
-
+        // Editor-style fly camera: look and move only while the right mouse button is held,
+        // so the keys stay free for editor shortcuts (W/E/R) otherwise.
         if (GInput->MouseButtonPressed(SDL_BUTTON_RIGHT))
         {
+            glm::vec2 vec = GInput->InputVector(SDL_SCANCODE_D, SDL_SCANCODE_A, SDL_SCANCODE_W, SDL_SCANCODE_S);
+            glm::vec3 forward = glm::normalize(Orientation);
+            glm::vec3 right = glm::normalize(glm::cross(forward, Up));
+            Rotation = right * vec.x + forward * vec.y;
+            Rotation += Up * GInput->InputAxis(SDL_SCANCODE_SPACE, SDL_SCANCODE_LCTRL);
+            Speed = GInput->KeyPressed(SDL_SCANCODE_LSHIFT) ? 8.0f : 4.0f;
+
             SDL_SetWindowMouseGrab(Window, true);
             SDL_SetWindowRelativeMouseMode(Window, true);
             SDL_HideCursor();
@@ -216,6 +218,7 @@ public:
         }
         else
         {
+            Rotation = glm::vec3(0.0f);
             SDL_SetWindowMouseGrab(Window, false);
             SDL_SetWindowRelativeMouseMode(Window, false);
             SDL_ShowCursor();

@@ -120,6 +120,10 @@ public:
         for (cgltf_size i = 0; i < data->materials_count; ++i)
             ReadMaterial(data, data->materials[i], outDoc.Materials[i], pathStr);
 
+        outDoc.Lights.resize(data->lights_count);
+        for (cgltf_size i = 0; i < data->lights_count; ++i)
+            ReadLight(data->lights[i], outDoc.Lights[i], pathStr);
+
         outDoc.Meshes.resize(data->meshes_count);
         for (cgltf_size i = 0; i < data->meshes_count; ++i)
         {
@@ -245,7 +249,8 @@ private:
     static bool IsSupportedExtension(const char* name)
     {
         // Quantized attributes are decoded by cgltf_accessor_read_float.
-        return std::strcmp(name, "KHR_mesh_quantization") == 0 || std::strcmp(name, KHR_TEXTURE_BASISU) == 0;
+        return std::strcmp(name, "KHR_mesh_quantization") == 0 || std::strcmp(name, KHR_TEXTURE_BASISU) == 0 ||
+            std::strcmp(name, KHR_LIGHTS_PUNCTUAL) == 0;
     }
 
     static TextureRef ReadTextureRef(const cgltf_data* data, const cgltf_texture_view& view, const std::string& file)
@@ -290,6 +295,24 @@ private:
         mat.Extras.Remove(key + ".shader");
         mat.Extras.Remove(key + ".params");
         mat.Extras.RemoveIfEmpty(key);
+    }
+
+    static void ReadLight(const cgltf_light& src, LightData& light, const std::string& file)
+    {
+        light.Name = src.name ? src.name : "";
+        light.Type = src.type == cgltf_light_type_directional ? ELightType::Directional
+            : src.type == cgltf_light_type_spot ? ELightType::Spot : ELightType::Point;
+        light.Color = glm::make_vec3(src.color);
+        light.Intensity = src.intensity;
+        light.Range = src.range;
+        light.InnerConeAngle = src.spot_inner_cone_angle;
+        light.OuterConeAngle = src.spot_outer_cone_angle;
+
+        light.Extras = ReadExtras(src.extras, file);
+        const std::string key = std::string(ASSET_EXTRAS_KEY) + ".castShadows";
+        light.bCastShadows = light.Extras.Get<bool>(key, true);
+        light.Extras.Remove(key);
+        light.Extras.RemoveIfEmpty(ASSET_EXTRAS_KEY);
     }
 
     static bool ReadImage(const cgltf_options& options, const cgltf_image& src, ImageData& image, const std::string& file)
@@ -433,6 +456,7 @@ private:
         node.Name = src.name ? src.name : "";
         node.Extras = ReadExtras(src.extras, file);
         node.MeshIndex = src.mesh ? (int32_t)cgltf_mesh_index(data, src.mesh) : -1;
+        node.LightIndex = src.light ? (int32_t)cgltf_light_index(data, src.light) : -1;
         for (cgltf_size c = 0; c < src.children_count; ++c)
             node.Children.push_back((uint32_t)cgltf_node_index(data, src.children[c]));
 
@@ -532,6 +556,12 @@ private:
                     yyjson_mut_val* obj = yyjson_mut_arr_add_obj(Doc, nodes);
                     AddName(obj, node.Name);
                     if (node.MeshIndex >= 0) yyjson_mut_obj_add_int(Doc, obj, "mesh", node.MeshIndex);
+                    if (node.LightIndex >= 0)
+                    {
+                        yyjson_mut_val* extensions = yyjson_mut_obj_add_obj(Doc, obj, "extensions");
+                        yyjson_mut_val* lightRef = yyjson_mut_obj_add_obj(Doc, extensions, KHR_LIGHTS_PUNCTUAL);
+                        yyjson_mut_obj_add_int(Doc, lightRef, "light", node.LightIndex);
+                    }
                     if (!node.Children.empty()) AddIndexArray(obj, "children", node.Children);
                     if (node.Translation != glm::vec3(0.0f))
                         AddFloats(obj, "translation", glm::value_ptr(node.Translation), 3);
@@ -612,10 +642,21 @@ private:
                     WriteMesh(yyjson_mut_arr_add_obj(Doc, meshes), mesh);
             }
 
-            if (bUsesBasisu)
+            // lights
+            if (!asset.Lights.empty())
+            {
+                yyjson_mut_val* extensions = yyjson_mut_obj_add_obj(Doc, root, "extensions");
+                yyjson_mut_val* punctual = yyjson_mut_obj_add_obj(Doc, extensions, KHR_LIGHTS_PUNCTUAL);
+                yyjson_mut_val* lights = yyjson_mut_obj_add_arr(Doc, punctual, "lights");
+                for (const LightData& light : asset.Lights)
+                    WriteLight(yyjson_mut_arr_add_obj(Doc, lights), light);
+            }
+
+            if (bUsesBasisu || !asset.Lights.empty())
             {
                 yyjson_mut_val* used = yyjson_mut_obj_add_arr(Doc, root, "extensionsUsed");
-                yyjson_mut_arr_add_str(Doc, used, KHR_TEXTURE_BASISU);
+                if (bUsesBasisu) yyjson_mut_arr_add_str(Doc, used, KHR_TEXTURE_BASISU);
+                if (!asset.Lights.empty()) yyjson_mut_arr_add_str(Doc, used, KHR_LIGHTS_PUNCTUAL);
                 if (bRequiresBasisu)
                 {
                     yyjson_mut_val* required = yyjson_mut_obj_add_arr(Doc, root, "extensionsRequired");
@@ -645,6 +686,25 @@ private:
             std::string out(text, len);
             free(text);
             return out;
+        }
+
+        void WriteLight(yyjson_mut_val* obj, const LightData& light)
+        {
+            AddName(obj, light.Name);
+            const char* type = light.Type == ELightType::Directional ? "directional" : light.Type == ELightType::Spot ? "spot" : "point";
+            yyjson_mut_obj_add_str(Doc, obj, "type", type);
+            if (light.Color != glm::vec3(1.0f)) AddFloats(obj, "color", glm::value_ptr(light.Color), 3);
+            if (light.Intensity != 1.0f) yyjson_mut_obj_add_float(Doc, obj, "intensity", light.Intensity);
+            if (light.Range > 0.0f && light.Type != ELightType::Directional) yyjson_mut_obj_add_float(Doc, obj, "range", light.Range);
+            if (light.Type == ELightType::Spot)
+            {
+                yyjson_mut_val* spot = yyjson_mut_obj_add_obj(Doc, obj, "spot");
+                if (light.InnerConeAngle != 0.0f) yyjson_mut_obj_add_float(Doc, spot, "innerConeAngle", light.InnerConeAngle);
+                yyjson_mut_obj_add_float(Doc, spot, "outerConeAngle", light.OuterConeAngle);
+            }
+            Json extras = light.Extras;
+            if (!light.bCastShadows) extras.Set(std::string(ASSET_EXTRAS_KEY) + ".castShadows", false);
+            AddExtras(obj, extras);
         }
 
         void WriteMaterial(yyjson_mut_val* obj, const MaterialData& mat)

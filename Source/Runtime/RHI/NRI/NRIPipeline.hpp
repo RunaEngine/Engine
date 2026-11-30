@@ -13,6 +13,9 @@ struct NRIPipelineOptions
     bool bAlphaBlend = false;                       // premultiplied-free "over" blending, depth test without depth write
     std::vector<nri::RootConstantDesc> RootConstants;
     uint32_t RootRegisterSpace = 0;                 // must differ from every descriptor set's registerSpace
+    bool bDepthOnly = false;                        // no color attachment; the fragment shader may be null
+    nri::DepthBiasDesc DepthBias = {};
+    uint8_t SampleNum = 0;                          // 0 = GUserSettings->MSAACount (main pass), 1 = no MSAA
 };
 
 class NRIPipeline : public Object
@@ -49,7 +52,7 @@ public:
         layoutDesc.rootConstantNum = (uint32_t)options.RootConstants.size();
         layoutDesc.descriptorSets = descriptorSets.empty() ? nullptr : descriptorSets.data();
         layoutDesc.descriptorSetNum = (uint32_t)descriptorSets.size();
-        layoutDesc.shaderStages = nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER;
+        layoutDesc.shaderStages = fragmentShader ? nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER : nri::StageBits::VERTEX_SHADER;
 
         if (ICore.CreatePipelineLayout(*Device, layoutDesc, PipelineLayout) != nri::Result::SUCCESS)
         {
@@ -78,10 +81,12 @@ public:
         rasterization.fillMode = nri::FillMode::SOLID;
         rasterization.cullMode = options.CullMode;
         rasterization.frontCounterClockwise = true;
+        rasterization.depthBias = options.DepthBias;
 
         // Multisample
         nri::MultisampleDesc multisample = {};
-        multisample.sampleNum = (uint8_t)GUserSettings->MSAACount;
+        const uint8_t sampleNum = options.SampleNum ? options.SampleNum : (uint8_t)GUserSettings->MSAACount;
+        multisample.sampleNum = sampleNum;
         multisample.sampleMask = nri::ALL;
 
         // Blend (opaco por padrão, igual ao WebGPU original)
@@ -108,13 +113,15 @@ public:
         depthAttachment.write = !options.bAlphaBlend;
 
         nri::OutputMergerDesc outputMerger = {};
-        outputMerger.colors = &colorAttachment;
-        outputMerger.colorNum = 1;
+        outputMerger.colors = options.bDepthOnly ? nullptr : &colorAttachment;
+        outputMerger.colorNum = options.bDepthOnly ? 0 : 1;
         outputMerger.depth = depthAttachment;
         outputMerger.depthStencilFormat = DepthFormat;
 
         // Shaders
-        nri::ShaderDesc shaders[] = { vertexShader->ShaderDesc, fragmentShader->ShaderDesc };
+        nri::ShaderDesc shaders[2] = { vertexShader->ShaderDesc, {} };
+        uint32_t shaderNum = 1;
+        if (fragmentShader) shaders[shaderNum++] = fragmentShader->ShaderDesc;
 
         // Pipeline
         nri::GraphicsPipelineDesc pipelineDesc = {};
@@ -122,10 +129,10 @@ public:
         pipelineDesc.vertexInput = &vertexInput;
         pipelineDesc.inputAssembly = inputAssembly;
         pipelineDesc.rasterization = rasterization;
-        pipelineDesc.multisample = GUserSettings->MSAACount != MSAA_DISABLED ? &multisample : nullptr;
+        pipelineDesc.multisample = sampleNum > 1 ? &multisample : nullptr;
         pipelineDesc.outputMerger = outputMerger;
         pipelineDesc.shaders = shaders;
-        pipelineDesc.shaderNum = 2;
+        pipelineDesc.shaderNum = shaderNum;
 
         if (ICore.CreateGraphicsPipeline(*Device, pipelineDesc, Pipeline) != nri::Result::SUCCESS)
         {
